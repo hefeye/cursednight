@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cursed Night</title>
+<meta name="description" content="A bounty on the Reaper's head. One night, one hunter, four artifacts. Played in the browser of a computer, with the keyboard.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cursed Night">
+<meta property="og:description" content="A bounty on the Reaper's head. Play it in the browser of a computer.">
+<meta property="og:url" content="https://hefeye.github.io/cursednight/">
+<meta property="og:image" content="https://hefeye.github.io/cursednight/page/title.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="page/icon.png">
+<style>
+html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; }
+#canvas { display: block; outline: none; }
+#wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: #07060a; transition: opacity .35s; }
+#wait.done { opacity: 0; pointer-events: none; }
+#bar { width: 320px; height: 6px; background: #1b1722; outline: 2px solid #07060a; }
+#fill { width: 0; height: 100%; background: #b9a58a; }
+#word { color: #8d7f6c; font: 17px Georgia, serif; letter-spacing: .08em; margin-bottom: 14px;
+        animation: word 1s 1.2s both; }                 /* only when it takes longer */
+#wait.done #word { animation: none; opacity: 0; }
+@keyframes word { from { opacity: 0; } to { opacity: 1; } }
+#say { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+       color: #d8cbb6; font: 20px/1.6 Georgia, serif; background: rgba(7, 6, 10, .82); }
+#say.small { inset: 15% auto auto 0; font-size: 15px; padding: 6px 16px; }
+/* on a phone: what this is and where it is played, instead of the game */
+#phone { position: fixed; inset: 0; display: none; overflow: auto; background: #07060a no-repeat top center / cover;
+         color: #d8cbb6; font: 17px/1.5 Georgia, serif; text-align: center; }
+#phone div { position: absolute; inset: auto 0 0 0; box-sizing: border-box; min-height: 62%;
+             display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px;
+             padding: 90px 24px calc(28px + env(safe-area-inset-bottom));
+             background: linear-gradient(rgba(7, 6, 10, 0), rgba(7, 6, 10, .86) 34%, #07060a 72%); }
+#phone img { width: min(320px, 80vw); }
+#phone p { margin: 0; max-width: 21em; }
+#phone b { font-weight: normal; font-size: 19px; color: #f3e6c8; overflow-wrap: anywhere; }
+#phone button { font: inherit; color: #f3e6c8; background: #2a2119; border: 1px solid #8d7350; border-radius: 2px;
+                padding: 11px 22px; }
+#phone button.quiet { background: none; border: 0; color: #a59576; text-decoration: underline; padding: 6px; }
+@media (orientation: landscape) {
+    #phone { background-size: auto 100%; background-position: left top; }
+    #phone div { inset: 0 0 0 auto; width: 62%; min-height: 0; justify-content: center; padding: 16px 24px;
+                 background: linear-gradient(90deg, rgba(7, 6, 10, 0), #07060a 24%); }
+}
+</style>
+</head>
+<body oncontextmenu="return false">
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="wait"><div id="word">Loading</div><div id="bar"><div id="fill"></div></div></div>
+<div id="say"></div>
+<div id="phone"><div>
+    <img alt="Cursed Night">
+    <p>This game is played with a keyboard, so it needs a computer. Open this address there:</p>
+    <b></b>
+    <button>Share the link</button>
+    <button class="quiet">I have a keyboard here</button>
+</div></div>
+<script>
+window.cursedNight = {
+    rooms: false,                 // the title's rooms to try things out in (TitleScreen.rooms)
+    page: '23f7f813e6',           // a sum of this page and its scripts (files.js: current)
+    times: [], beats: [], notes: [], mobs: [], note: '', screen: '', late: [], now: null, over: '', last: 0,
+    stopped: false,
+    loading: function (share) {
+        document.getElementById('wait').className = share >= 1 ? 'done' : '';
+        document.getElementById('fill').style.width = Math.round(100 * share) + '%';
+    },
+    say: function (words, small) {
+        var box = document.getElementById('say');
+        box.textContent = words;
+        box.className = small ? 'small' : '';
+        box.style.display = words ? 'flex' : 'none';
+    },
+    // the connection: the files are asked for again and again (files.js), meanwhile the player should know why
+    lost: function (now) {
+        if (!this.stopped) { this.say(now ? 'The connection is gone. Trying again...' : '', true); }
+    },
+    // nothing brings this night back: say so, and start the page afresh with the next key
+    stop: function (words) {
+        if (this.stopped) { return; }
+        this.stopped = true;
+        if (window.cursedSound) { cursedSound.context.suspend(); }
+        this.say(words + ' Press a key to start again.');
+        setTimeout(function () {
+            ['keydown', 'pointerdown'].forEach(function (kind) {
+                window.addEventListener(kind, function (event) {
+                    event.stopImmediatePropagation();
+                    location.reload();
+                }, true);
+            });
+        }, 800);
+    },
+    broken: function (problem) {
+        if (problem) { console.log(problem); }
+        this.stop('The game could not start. It needs a browser that is up to date.');
+    },
+    // the game's own work in each of the last 60,000 frames, and the time between two frames
+    frame: function (ms) {
+        var now = performance.now();
+        if (this.times.length > 60000) { this.times = []; this.beats = []; this.notes = []; this.mobs = []; }
+        this.times.push(ms);
+        this.beats.push(this.last ? now - this.last : 0);
+        this.notes.push(this.note);
+        this.mobs.push(this.now ? this.now.mobs : 0);
+        this.last = now;
+    }
+};
+// the graphics card can throw the page out (too little memory, a computer that wakes up): that would leave a black
+// picture without a word
+document.getElementById('canvas').addEventListener('webglcontextlost', function () {
+    window.cursedNight.stop('The graphics card stopped the game.');
+});
+// the window moved to a screen with finer or coarser points: the picture is made anew in its size
+(function watch() {
+    matchMedia('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', function () {
+        window.dispatchEvent(new Event('resize'));
+        watch();
+    }, { once: true });
+})();
+// macOS tells nobody that a letter was let go while Cmd was down: the hero would walk on by himself. When Cmd goes up,
+// the game hears that the page lost its focus, and lets go of every key.
+window.addEventListener('keyup', function (event) {
+    if (event.key === 'Meta') { window.dispatchEvent(new Event('blur')); }
+});
+// F11: the whole screen. A browser allows it only straight from a key, so the page does it, not the game;
+// Escape stays the game's own key there (its pause page), F11 leaves the whole screen again.
+window.addEventListener('keydown', function (event) {
+    if (event.code !== 'F11') { return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    document.documentElement.requestFullscreen().then(function () {
+        if (navigator.keyboard && navigator.keyboard.lock) { navigator.keyboard.lock(['Escape']); }
+    }, function () { });
+}, true);
+</script>
+<script>
+// the game itself: its scripts in this order, then its code
+function begin() {
+    var names = ['files.js?527f2f9fd6', 'sound.js?212f797228', 'app.wasm-runtime.js?cbcd4aef94'], last;
+    names.forEach(function (name) {
+        last = document.createElement('script');
+        last.src = name;
+        last.async = false;
+        last.onerror = function () { cursedNight.stop('The connection is gone.'); };
+        document.body.appendChild(last);
+    });
+    last.onload = function () {
+        if (!window.cursedFiles || !window.cursedSound) { return; }
+        // two more scripts, which the game itself puts in the page: it would wait for ever if they did not come
+        var more = ['scripts/gdx.wasm.js', 'scripts/howler.js'].map(function (url) { return cursedFiles.whole(url); });
+        Promise.all([cursedFiles.unpacked('game')].concat(more))
+            .then(function (all) { return TeaVM.wasmGC.load(all[0]); })
+            .then(function (game) { game.exports.main([]); })
+            .catch(function (problem) { cursedNight.broken(problem); });
+    };
+}
+// A phone or a tablet: nothing of the game is fetched. (An iPad says that it is a Mac, and some Android tablets that
+// they are a computer with Linux: with a touch screen they are not.)
+(function () {
+    var touch = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+        || /Macintosh|Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+    if (!touch) { begin(); return; }
+    var page = document.getElementById('phone'), share = page.querySelector('button');
+    var quiet = page.querySelector('.quiet'), address = location.origin + location.pathname.replace('index.html', '');
+    document.getElementById('wait').style.display = 'none';
+    page.style.backgroundImage = 'url(page/hunter.jpg)';
+    page.querySelector('img').src = 'page/name.png';
+    page.querySelector('b').textContent = address.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    page.style.display = 'block';
+    share.addEventListener('click', function () {
+        if (navigator.share) { navigator.share({ title: 'Cursed Night', url: address }).catch(function () { }); return; }
+        navigator.clipboard.writeText(address).then(function () { share.textContent = 'Copied'; }, function () {
+            getSelection().selectAllChildren(page.querySelector('b'));
+        });
+    });
+    // a tablet with a keyboard can play; a phone's screen is too small for it
+    if (Math.min(screen.width, screen.height) < 700) { quiet.style.display = 'none'; }
+    quiet.addEventListener('click', function () {
+        page.style.display = 'none';
+        document.getElementById('wait').style.display = '';
+        begin();
+    });
+})();
+</script>
+</body>
+</html>
