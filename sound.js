@@ -1,19 +1,43 @@
 // The page's sound player: short sounds (many at once) and pieces of music (each with its own clock).
 var cursedSound = (function () {
-    var context = new (window.AudioContext || window.webkitAudioContext)();
+    var context;
+    try {
+        context = new (window.AudioContext || window.webkitAudioContext)();
+    } catch (error) {
+        // Some privacy modes disable Web Audio. Keep the game and its settings available.
+        console.warn('Web Audio unavailable', error);
+        var noop = function () {};
+        var unavailable = function () { return -1; };
+        return {
+            context: { state: 'unavailable', suspend: noop },
+            playing: new Map(), pieces: [], started: 0,
+            addSound: unavailable, start: unavailable, stopAll: noop, set: noop,
+            addMusic: unavailable, tell: noop, ask: function () { return 0; }
+        };
+    }
     var out = context.createDynamicsCompressor();
     out.threshold.value = -3; out.ratio.value = 12; out.attack.value = 0.002; out.release.value = 0.12;
     out.connect(context.destination);
     var sounds = [], playing = new Map(), next = 1, pieces = [];
     var MOST = 48;                       // sounds at once; the oldest one stops for a new one
 
-    // a browser plays nothing before the first key or click
-    ['keydown', 'pointerdown'].forEach(function (kind) {
-        window.addEventListener(kind, function () { if (context.state !== 'running') { context.resume(); } }, true);
+    // The browser may reject autoplay. Retry on a user gesture, including touch release.
+    function resume() {
+        if (!document.hidden && context.state !== 'running' && context.state !== 'closed') {
+            context.resume().catch(function () {});
+        }
+    }
+    ['keydown', 'pointerdown', 'pointerup'].forEach(function (kind) {
+        window.addEventListener(kind, resume, true);
     });
     document.addEventListener('visibilitychange', function () {
-        if (document.hidden) { context.suspend(); } else { context.resume(); }
+        if (document.hidden) { context.suspend().catch(function () {}); } else { resume(); }
     });
+
+    // Java has already mixed music and effects independently, including the two night loops.
+    function level(value) {
+        return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+    }
 
     function read(file) {
         return cursedFiles.get(file).then(function (blob) { return blob.arrayBuffer(); })
@@ -32,7 +56,7 @@ var cursedSound = (function () {
     // --- music: position = (clock - began), so a piece that is still being read begins where it should be by then
     function now(piece) {
         var at = piece.on ? context.currentTime - piece.began : piece.held;
-        if (piece.buffer && piece.loop && at > piece.buffer.duration) { at = at % piece.buffer.duration; }
+        if (piece.buffer && piece.loop && at >= piece.buffer.duration) { at = at % piece.buffer.duration; }
         return at;
     }
     function silence(piece) {
@@ -74,7 +98,7 @@ var cursedSound = (function () {
             source.playbackRate.value = pitch;
             source.loop = loop;
             var gain = context.createGain();
-            gain.gain.value = volume;
+            gain.gain.value = level(volume);
             source.connect(gain);
             var one = { source: source, gain: gain, number: number, pan: null };
             if (pan) {
@@ -100,7 +124,7 @@ var cursedSound = (function () {
             var one = playing.get(id);
             if (!one) { return; }
             if (what === 'stop') { end(id); }
-            if (what === 'volume') { one.gain.gain.value = value; }
+            if (what === 'volume') { one.gain.gain.value = level(value); }
             if (what === 'pitch') { one.source.playbackRate.value = value; }
             if (what === 'loop') { one.source.loop = value > 0; }
             if (what === 'pan' && one.pan) { one.pan.pan.value = value; }
@@ -114,7 +138,7 @@ var cursedSound = (function () {
         },
         tell: function (number, what, value) {
             var piece = pieces[number];
-            if (what === 'volume') { piece.gain.gain.value = value; }
+            if (what === 'volume') { piece.gain.gain.value = level(value); }
             if (what === 'loop') { piece.loop = value > 0; if (piece.source) { piece.source.loop = piece.loop; } }
             if (what === 'position') { piece.held = value; piece.began = context.currentTime - value; sound(piece); }
             if (what === 'pause' && piece.on) { piece.held = now(piece); piece.on = false; silence(piece); }
@@ -128,7 +152,11 @@ var cursedSound = (function () {
                 read(piece.file).then(function (buffer) {
                     piece.reading = false;
                     if (piece.on) { piece.buffer = buffer; sound(piece); }
-                }, function () { piece.reading = false; console.log('no music ' + piece.file); });
+                }, function () {
+                    piece.reading = false;
+                    piece.on = false;
+                    console.log('no music ' + piece.file);
+                });
             }
         },
         ask: function (number, what) {

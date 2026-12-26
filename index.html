@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cursed Night</title>
-<meta name="description" content="A bounty on the Reaper's head. One night, one hunter, four artifacts. Played in the browser of a computer, with the keyboard.">
+<meta name="description" content="Collect four artifacts and hunt the Reaper. Play Cursed Night in your browser with a keyboard.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Cursed Night">
-<meta property="og:description" content="A bounty on the Reaper's head. Play it in the browser of a computer.">
+<meta property="og:description" content="There's a bounty on the Reaper's head. Play Cursed Night in your browser with a keyboard.">
 <meta property="og:url" content="https://hefeye.github.io/cursednight/">
 <meta property="og:image" content="https://hefeye.github.io/cursednight/page/title.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="page/icon.png">
+<link rel="icon" type="image/png" sizes="180x180" href="page/icon.png?0dbb9220f5">
+<link rel="apple-touch-icon" sizes="180x180" href="page/icon.png?0dbb9220f5">
 <style>
 html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; }
 #canvas { display: block; outline: none; }
@@ -36,7 +37,7 @@ html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; }
              display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px;
              padding: 90px 24px calc(28px + env(safe-area-inset-bottom));
              background: linear-gradient(rgba(7, 6, 10, 0), rgba(7, 6, 10, .86) 34%, #07060a 72%); }
-#phone img { width: min(320px, 80vw); }
+#phone img { width: min(320px, 100%); height: auto; }
 #phone p { margin: 0; max-width: 21em; }
 #phone b { font-weight: normal; font-size: 19px; color: #f3e6c8; overflow-wrap: anywhere; }
 #phone button { font: inherit; color: #f3e6c8; background: #2a2119; border: 1px solid #8d7350; border-radius: 2px;
@@ -44,7 +45,7 @@ html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; }
 #phone button.quiet { background: none; border: 0; color: #a59576; text-decoration: underline; padding: 6px; }
 @media (orientation: landscape) {
     #phone { background-size: auto 100%; background-position: left top; }
-    #phone div { inset: 0 0 0 auto; width: 62%; min-height: 0; justify-content: center; padding: 16px 24px;
+    #phone div { position: static; margin-left: auto; width: 62%; min-height: 100%; justify-content: center; padding: 16px 24px;
                  background: linear-gradient(90deg, rgba(7, 6, 10, 0), #07060a 24%); }
 }
 </style>
@@ -54,16 +55,15 @@ html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; }
 <div id="wait"><div id="word">Loading</div><div id="bar"><div id="fill"></div></div></div>
 <div id="say"></div>
 <div id="phone"><div>
-    <img alt="Cursed Night">
-    <p>This game is played with a keyboard, so it needs a computer. Open this address there:</p>
+    <img width="531" height="97" alt="Cursed Night">
+    <p>To play, open this link on a computer or tablet with a keyboard.</p>
     <b></b>
     <button>Share the link</button>
-    <button class="quiet">I have a keyboard here</button>
+    <button class="quiet">Play with my keyboard</button>
 </div></div>
 <script>
 window.cursedNight = {
-    rooms: false,                 // the title's rooms to try things out in (TitleScreen.rooms)
-    page: '23f7f813e6',           // a sum of this page and its scripts (files.js: current)
+    page: '0dbb9220f5',           // a sum of this page, its icon and its scripts (files.js: current)
     times: [], beats: [], notes: [], mobs: [], note: '', screen: '', late: [], now: null, over: '', last: 0,
     stopped: false,
     loading: function (share) {
@@ -142,7 +142,7 @@ window.addEventListener('keydown', function (event) {
 <script>
 // the game itself: its scripts in this order, then its code
 function begin() {
-    var names = ['files.js?527f2f9fd6', 'sound.js?212f797228', 'app.wasm-runtime.js?cbcd4aef94'], last;
+    var names = ['files.js?527f2f9fd6', 'sound.js?41ee6d7362', 'app.wasm-runtime.js?cbcd4aef94'], last;
     names.forEach(function (name) {
         last = document.createElement('script');
         last.src = name;
@@ -173,11 +173,15 @@ function begin() {
     page.querySelector('img').src = 'page/name.png';
     page.querySelector('b').textContent = address.replace(/^https?:\/\//, '').replace(/\/$/, '');
     page.style.display = 'block';
+    if (!navigator.share) { share.textContent = 'Copy link'; }
     share.addEventListener('click', function () {
         if (navigator.share) { navigator.share({ title: 'Cursed Night', url: address }).catch(function () { }); return; }
-        navigator.clipboard.writeText(address).then(function () { share.textContent = 'Copied'; }, function () {
+        function selectAddress() {
             getSelection().selectAllChildren(page.querySelector('b'));
-        });
+            share.textContent = 'Link selected';
+        }
+        if (!navigator.clipboard) { selectAddress(); return; }
+        navigator.clipboard.writeText(address).then(function () { share.textContent = 'Copied'; }, selectAddress);
     });
     // a tablet with a keyboard can play; a phone's screen is too small for it
     if (Math.min(screen.width, screen.height) < 700) { quiet.style.display = 'none'; }
